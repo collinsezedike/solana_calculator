@@ -22,13 +22,6 @@ pub fn process_instruction(
         |_| ProgramError::InvalidInstructionData
     )?;
 
-    // Match instruction type
-    // 0 - add
-    // 1 - subtract
-    // 2 - multiply
-    // 3 - divide
-    // 4 - modulus
-    // 5 - power
     (match instruction.operation {
         0 => add(instruction.num_1, instruction.num_2),
         1 => subtract(instruction.num_1, instruction.num_2),
@@ -93,4 +86,90 @@ fn power(x: u64, y: u64) -> ProgramResult {
     let power = x.pow(y as u32);
     msg!("{} raised to power {} equals {}", x, y, power);
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use litesvm::LiteSVM;
+    use solana_sdk::{
+        instruction::Instruction,
+        message::Message,
+        signature::{ Keypair, Signer },
+        transaction::Transaction,
+    };
+
+    #[test]
+    fn test_calculator_operations() {
+        // Create a new LiteSVM instance
+        let mut svm = LiteSVM::new();
+
+        // Create a keypair for the transaction payer
+        let payer = Keypair::new();
+
+        // Airdrop some lamports to the payer
+        svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
+
+        // Load our program
+        let program_keypair = Keypair::new();
+        let program_id = program_keypair.pubkey();
+        svm.add_program_from_file(program_id, "target/deploy/solana_calculator.so").unwrap();
+
+        let add_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 0, num_1: 32, num_2: 21 }))
+            .expect("Failed to serialize instruction");
+
+        let add_instruction = Instruction::new_with_bytes(program_id, &add_ixn_data, vec![]);
+
+        let sub_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 1, num_1: 66, num_2: 14 }))
+            .expect("Failed to serialize instruction");
+
+        let sub_instruction = Instruction::new_with_bytes(program_id, &sub_ixn_data, vec![]);
+
+        let mul_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 2, num_1: 73, num_2: 6 }))
+            .expect("Failed to serialize instruction");
+
+        let mul_instruction = Instruction::new_with_bytes(program_id, &mul_ixn_data, vec![]);
+
+        let div_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 3, num_1: 512, num_2: 16 }))
+            .expect("Failed to serialize instruction");
+
+        let div_instruction = Instruction::new_with_bytes(program_id, &div_ixn_data, vec![]);
+
+        let mod_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 4, num_1: 65, num_2: 11 }))
+            .expect("Failed to serialize instruction");
+
+        let mod_instruction = Instruction::new_with_bytes(program_id, &mod_ixn_data, vec![]);
+
+        let pow_ixn_data = borsh
+            ::to_vec(&(CalculatorInstruction { operation: 5, num_1: 2, num_2: 8 }))
+            .expect("Failed to serialize instruction");
+
+        let pow_instruction = Instruction::new_with_bytes(program_id, &pow_ixn_data, vec![]);
+
+        // Create transaction
+        let message = Message::new(
+            &[
+                add_instruction,
+                sub_instruction,
+                mul_instruction,
+                div_instruction,
+                mod_instruction,
+                pow_instruction,
+            ],
+            Some(&payer.pubkey())
+        );
+        let transaction = Transaction::new(&[&payer], message, svm.latest_blockhash());
+
+        // Send transaction
+        let result = svm.send_transaction(transaction);
+        assert!(result.is_ok(), "Add transaction should succeed");
+
+        let logs = result.unwrap().logs;
+        println!("Transaction logs:\n{:#?}", logs);
+    }
 }
